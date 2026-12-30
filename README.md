@@ -60,7 +60,7 @@ python code/orbit_determination.py
 python code/orbit_determination.py "E:\computer_practice\orbit_determination\3\第三次作业\Obs.Dat"
 ```
 
-估计结果打印在终端。
+结果写入 `output/OD_Result.Dat`，并同时打印在终端。
 
 ## 数值说明
 

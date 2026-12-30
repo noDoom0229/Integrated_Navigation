@@ -8,7 +8,7 @@
 
 默认观测文件：
 E:\\computer_practice\\orbit_determination\\3\\第三次作业\\Obs.Dat
-估计结果打印到终端。
+估计结果写入 output/OD_Result.Dat。
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ EIG_REL_TOL = 1.0e-12
 DEFAULT_OBS = Path(r"E:\computer_practice\orbit_determination\3\第三次作业\Obs.Dat")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+OUTPUT_DIR = REPO_ROOT / "output"
 LOCAL_OBS = REPO_ROOT / "Obs.Dat"
 
 
@@ -164,6 +165,9 @@ def residual_stats(obs: np.ndarray, x: np.ndarray, hmax: float) -> dict[str, flo
     sse = 0.0
     bias = 0.0
     max_abs = 0.0
+    max_time = float(obs[0, 0])
+    r_min = math.inf
+    r_max = -math.inf
     nobs = obs.shape[0]
     b = float(x[4])
 
@@ -175,12 +179,20 @@ def residual_stats(obs: np.ndarray, x: np.ndarray, hmax: float) -> dict[str, flo
         bias += residual
         if abs(residual) > max_abs:
             max_abs = abs(residual)
+            max_time = float(obs[iobs, 0])
+        if rc < r_min:
+            r_min = rc
+        if rc > r_max:
+            r_max = rc
 
     return {
         "rms": math.sqrt(sse / nobs),
         "max_abs": max_abs,
+        "max_time": max_time,
         "bias": bias / nobs,
         "sse": sse,
+        "r_min": r_min,
+        "r_max": r_max,
     }
 
 
@@ -228,9 +240,101 @@ def load_obs(path: Path) -> np.ndarray:
     return data[:, :2]
 
 
+def format_result(
+    obs_name: str,
+    obs: np.ndarray,
+    hmax: float,
+    x0: np.ndarray,
+    state_rows: list[tuple[int, np.ndarray, float, float]],
+    dx_rows: list[tuple[int, np.ndarray]],
+    x: np.ndarray,
+    sigma: np.ndarray,
+    sigma0: float,
+    post: dict[str, float],
+) -> str:
+    nobs = obs.shape[0]
+    dt = float(obs[1, 0] - obs[0, 0]) if nobs > 1 else 0.0
+    obs_min = float(np.min(obs[:, 1]))
+    obs_max = float(np.max(obs[:, 1]))
+    dof = nobs - NPAR
+    bar = "=" * 96
+    dash = "-" * 96
+
+    lines = [
+        bar,
+        " 卫星轨道参数估计结果",
+        bar,
+        f" 观测文件      : {obs_name}",
+        f" 观测值个数    : {nobs}",
+        (
+            f" 观测时间区间  : [{obs[0, 0]:.4f}, {obs[-1, 0]:.4f}] s ，"
+            f"采样间隔 {dt:.4f} s"
+        ),
+        " 待估参数      : y1(t0), y2(t0), y3(t0), y4(t0), b   (t0 = 0)",
+        f" 积分方法      : 定步长 RK4，步长 h = {hmax:.4f} s",
+        " 收敛判据      : |r(j+1,t0) - r(j,t0)| <= 1e-06",
+        "",
+        " 初值（e = 0.1）：",
+        (
+            f"   y1 = {x0[0]:+.10f}   y2 = {x0[1]:+.10f}   "
+            f"y3 = {x0[2]:+.10f}"
+        ),
+        f"   y4 = {x0[3]:+.10f}   b  =  {x0[4]:.6e}",
+        "",
+        dash,
+        " 一、迭代过程",
+        dash,
+        "iter          y1(t0)          y2(t0)          y3(t0)          y4(t0)               b    |dr(t0)|      RMS(v)",
+    ]
+    for iteration, state, dr, rms in state_rows:
+        dr_text = "nan" if math.isnan(dr) else f"{dr:.3e}"
+        lines.append(
+            f"{iteration:4d}{state[0]:16.9f}{state[1]:16.9f}{state[2]:16.9f}"
+            f"{state[3]:16.9f}{state[4]:16.7e}{dr_text:>12}{rms:12.3e}"
+        )
+    lines.extend([
+        "",
+        " 各次迭代解出的改正数 dx：",
+        "iter            dy1            dy2            dy3            dy4               db",
+    ])
+    for iteration, dx in dx_rows:
+        lines.append(
+            f"{iteration:4d}{dx[0]:15.4e}{dx[1]:15.4e}{dx[2]:15.4e}"
+            f"{dx[3]:15.4e}{dx[4]:17.4e}"
+        )
+    lines.extend([
+        "",
+        dash,
+        " 二、估计结果（历元 t0 = 0）",
+        dash,
+        "        参数                     估值            中误差           ",
+        f"    y1(t0)       {x[0]:.10e}      {sigma[0]:.3e}     ",
+        f"    y2(t0)       {x[1]:.10e}      {sigma[1]:.3e}      ",
+        f"    y3(t0)       {x[2]:.10e}      {sigma[2]:.3e}     ",
+        f"    y4(t0)       {x[3]:.10e}      {sigma[3]:.3e}      ",
+        f"         b       {x[4]:.10e}      {sigma[4]:.3e}     ",
+        "",
+        f" 单位权中误差 sigma0 = {sigma0:.4e}  (n-5 = {dof})",
+        f" 残差 RMS         = {post['rms']:.4e}",
+        f" 残差均值(偏差)   = {post['bias']:.4e}",
+        (
+            f" 残差绝对值最大   = {post['max_abs']:.4e}  "
+            f"(t = {post['max_time']:.2f} s)"
+        ),
+        f" 观测距离范围     = [{obs_min:.6f}, {obs_max:.6f}]",
+        (
+            f" 轨道半径范围     = [{post['r_min']:.6f}, {post['r_max']:.6f}]"
+            "  (计算值)"
+        ),
+        "",
+    ])
+    return "\n".join(lines)
+
+
 def main(argv: list[str]) -> int:
     obs_path = resolve_obs_path(argv)
-    hmax = float(argv[2]) if len(argv) > 2 else RK4_HMAX
+    out_path = Path(argv[2]) if len(argv) > 2 else OUTPUT_DIR / "OD_Result.Dat"
+    hmax = float(argv[3]) if len(argv) > 3 else RK4_HMAX
 
     obs = load_obs(obs_path)
     nobs = obs.shape[0]
@@ -243,119 +347,64 @@ def main(argv: list[str]) -> int:
         math.sqrt((1.0 + e0) / (1.0 - e0)),
         1.005e-6,
     ])
-    x_prior = x.copy()
-
-    lines: list[str] = []
-    lines.append("卫星轨道参数最小二乘估计结果")
-    lines.append(f"观测文件: {obs_path}")
-    lines.append(f"观测个数: {nobs}")
-    lines.append(f"观测时段: {obs[0, 0]:.4f}  ->  {obs[-1, 0]:.4f}")
-    lines.append("历元 t0: 0")
-    lines.append(f"积分方法: RK4, 最大步长 {hmax:.6g}")
-    lines.append(f"收敛条件: |r^(j+1)(t0) - r^(j)(t0)| <= {CONV_TOL:.1e}")
-    lines.append("")
-    lines.append("初始近似值")
-    lines.append(f"  y1(t0) = {x[0]:.16e}")
-    lines.append(f"  y2(t0) = {x[1]:.16e}")
-    lines.append(f"  y3(t0) = {x[2]:.16e}")
-    lines.append(f"  y4(t0) = {x[3]:.16e}")
-    lines.append(f"  b      = {x[4]:.16e}")
-    lines.append(f"  r(t0)  = {epoch_range(x):.16e}")
-    lines.append("")
-    lines.append("迭代过程")
-    lines.append(
-        f"{'iter':>4} {'rms_prior':>16} {'max_prior':>16} {'r(t0)':>16} "
-        f"{'dy1':>14} {'dy2':>14} {'dy3':>14} {'dy4':>14} {'db':>14} {'rank':>6}"
-    )
+    x0 = x.copy()
 
     print(f"观测文件: {obs_path}")
     print(f"读取 {nobs} 个观测值，RK4 步长上限 {hmax:.6g}")
 
-    r_prev = epoch_range(x)
-    iterations = 0
-    converged = False
-    rank_final = 0
-    dropped_final = None
-    evals_final = None
-    cov_unit = np.zeros(NPAR)
+    initial = residual_stats(obs, x, hmax)
+    state_rows: list[tuple[int, np.ndarray, float, float]] = [
+        (0, x.copy(), math.nan, initial["rms"])
+    ]
+    dx_rows: list[tuple[int, np.ndarray]] = []
 
-    for iteration in range(1, MAX_ITER + 1):
-        normal, rhs_vec, prior = accumulate_normals(obs, x, hmax)
-        dx, evals, rank, dropped, cov_unit = solve_pseudoinverse(normal, rhs_vec)
+    r_prev = epoch_range(x)
+    converged = False
+
+    for iteration in range(MAX_ITER):
+        normal, rhs_vec, _prior = accumulate_normals(obs, x, hmax)
+        dx, _evals, rank, _dropped, _cov = solve_pseudoinverse(normal, rhs_vec)
+        dx_rows.append((iteration, dx.copy()))
         x = x + dx
         r_now = epoch_range(x)
         dr = abs(r_now - r_prev)
-
-        lines.append(
-            f"{iteration:4d} {prior['rms']:16.8e} {prior['max_abs']:16.8e} "
-            f"{r_now:16.10e} {dx[0]:14.6e} {dx[1]:14.6e} {dx[2]:14.6e} "
-            f"{dx[3]:14.6e} {dx[4]:14.6e} {rank:6d}"
-        )
+        updated = residual_stats(obs, x, hmax)
+        state_rows.append((iteration + 1, x.copy(), dr, updated["rms"]))
         print(
-            f"iter {iteration}: rms={prior['rms']:.6e}  "
+            f"iter {iteration}: rms={updated['rms']:.6e}  "
             f"r(t0)={r_now:.10f}  |dr|={dr:.3e}  rank={rank}"
         )
-        print(
-            "        dx = ["
-            + ", ".join(f"{v: .6e}" for v in dx)
-            + "]"
-        )
-
-        iterations = iteration
-        rank_final = rank
-        dropped_final = dropped
-        evals_final = evals
-
         if dr <= CONV_TOL:
             converged = True
             break
         r_prev = r_now
 
     post = residual_stats(obs, x, hmax)
-    normal, rhs_vec, _ = accumulate_normals(obs, x, hmax)
-    _, evals_final, rank_final, dropped_final, cov_unit = solve_pseudoinverse(
-        normal, rhs_vec
+    normal, _rhs_vec, _ = accumulate_normals(obs, x, hmax)
+    sigma0 = math.sqrt(post["sse"] / (nobs - NPAR))
+    try:
+        covariance = (sigma0 ** 2) * np.linalg.inv(normal)
+        sigma = np.sqrt(np.clip(np.diag(covariance), 0.0, None))
+    except np.linalg.LinAlgError:
+        sigma = np.full(NPAR, math.nan)
+
+    report = format_result(
+        obs_path.name,
+        obs,
+        hmax,
+        x0,
+        state_rows,
+        dx_rows,
+        x,
+        sigma,
+        sigma0,
+        post,
     )
-
-    sigma0 = post["rms"]
-    names = ["y1(t0)", "y2(t0)", "y3(t0)", "y4(t0)", "b"]
-
-    lines.append("")
-    lines.append(f"收敛状态: {'已满足收敛条件' if converged else '达到最大迭代次数'}")
-    lines.append(f"迭代次数: {iterations}")
-    lines.append("")
-    lines.append("估计结果")
-    for i, name in enumerate(names):
-        sigma = sigma0 * math.sqrt(cov_unit[i]) if cov_unit[i] > 0.0 else 0.0
-        lines.append(
-            f"  {name:<7} = {x[i]: .16e}    sigma = {sigma:.6e}    "
-            f"改正量 = {x[i] - x_prior[i]: .6e}"
-        )
-    lines.append(f"  r(t0)   = {epoch_range(x): .16e}")
-    lines.append("")
-    lines.append("拟合残差（估计轨道）")
-    lines.append(f"  RMS     = {post['rms']:.8e}")
-    lines.append(f"  max|v|  = {post['max_abs']:.8e}")
-    lines.append(f"  bias    = {post['bias']:.8e}")
-    lines.append(f"  单位权中误差 sigma0 = {sigma0:.8e}")
-    lines.append("")
-    lines.append("法方程特征值")
-    for i, value in enumerate(evals_final, start=1):
-        lines.append(f"  lambda_{i} = {value:.8e}")
-    lines.append(f"  保留模态数 = {rank_final}")
-    if dropped_final is None:
-        lines.append("  丢弃的近零特征值 = 无")
-    else:
-        lines.append(f"  丢弃的近零特征值 = {dropped_final:.8e}")
-    lines.append("")
-    lines.append("说明")
-    lines.append("  距离观测 r=sqrt(y1^2+y2^2) 几乎不能确定轨道在惯性系中的定向。")
-    lines.append("  近零特征值对应 (y2, y3) 的整体旋转。直接求法方程的逆会把噪声")
-    lines.append("  放大成虚假旋转，迭代发散。伪逆把该不可观测组合保持在初值附近，")
-    lines.append("  其余可观测参数由观测确定。上面 y2、y3 的 sigma 是在该约束下的条件精度。")
-
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(report, encoding="utf-8")
     print()
-    print("\n".join(lines))
+    print(report, end="")
+    print(f"结果已写入 {out_path}")
     return 0 if converged else 2
 
 
