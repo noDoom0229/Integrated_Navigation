@@ -5,13 +5,12 @@
 ## 目录
 
 - `code/orbit_determination.py`：Python 源程序
-- `output/OD_Result.Dat`：估计结果
 - `Obs.Dat`：本仓库中的观测数据副本
 
 程序默认读取：
 
 ```text
-E:\computer_practice\orbit_determination\3\第三次作业Obs.Dat
+E:\computer_practice\orbit_determination\3\第三次作业\Obs.Dat
 ```
 
 若该路径不存在，则读取仓库根目录下的 `Obs.Dat`。也可以在命令行指定观测文件。
@@ -55,13 +54,13 @@ b0 = 1.005e-6
 python code/orbit_determination.py
 ```
 
-指定观测文件和结果文件：
+指定观测文件：
 
 ```bash
-python code/orbit_determination.py "E:\computer_practice\orbit_determination\3\第三次作业Obs.Dat" output/OD_Result.Dat
+python code/orbit_determination.py "E:\computer_practice\orbit_determination\3\第三次作业\Obs.Dat"
 ```
 
-结果写入 `output/OD_Result.Dat`。
+估计结果打印在终端。
 
 ## 数值说明
 

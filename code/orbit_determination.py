@@ -7,8 +7,8 @@
 再组成法方程并迭代改正初值。
 
 默认观测文件：
-E:\\computer_practice\\orbit_determination\\3\\第三次作业Obs.Dat
-结果写入仓库的 output/OD_Result.Dat。
+E:\\computer_practice\\orbit_determination\\3\\第三次作业\\Obs.Dat
+估计结果打印到终端。
 """
 
 from __future__ import annotations
@@ -27,10 +27,9 @@ RK4_HMAX = 0.001
 CONV_TOL = 1.0e-6
 EIG_REL_TOL = 1.0e-12
 
-DEFAULT_OBS = Path(r"E:\computer_practice\orbit_determination\3\第三次作业Obs.Dat")
+DEFAULT_OBS = Path(r"E:\computer_practice\orbit_determination\3\第三次作业\Obs.Dat")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-OUTPUT_DIR = REPO_ROOT / "output"
 LOCAL_OBS = REPO_ROOT / "Obs.Dat"
 
 
@@ -231,8 +230,7 @@ def load_obs(path: Path) -> np.ndarray:
 
 def main(argv: list[str]) -> int:
     obs_path = resolve_obs_path(argv)
-    out_path = Path(argv[2]) if len(argv) > 2 else OUTPUT_DIR / "OD_Result.Dat"
-    hmax = float(argv[3]) if len(argv) > 3 else RK4_HMAX
+    hmax = float(argv[2]) if len(argv) > 2 else RK4_HMAX
 
     obs = load_obs(obs_path)
     nobs = obs.shape[0]
@@ -246,8 +244,6 @@ def main(argv: list[str]) -> int:
         1.005e-6,
     ])
     x_prior = x.copy()
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
 
     lines: list[str] = []
     lines.append("卫星轨道参数最小二乘估计结果")
@@ -358,15 +354,8 @@ def main(argv: list[str]) -> int:
     lines.append("  放大成虚假旋转，迭代发散。伪逆把该不可观测组合保持在初值附近，")
     lines.append("  其余可观测参数由观测确定。上面 y2、y3 的 sigma 是在该约束下的条件精度。")
 
-    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-    print(f"结果已写入 {out_path}")
-    print(
-        "估计值: "
-        f"y1={x[0]:.12e} y2={x[1]:.12e} y3={x[2]:.12e} "
-        f"y4={x[3]:.12e} b={x[4]:.12e}"
-    )
-    print(f"残差 RMS={post['rms']:.6e}  max={post['max_abs']:.6e}")
+    print()
+    print("\n".join(lines))
     return 0 if converged else 2
 
 
